@@ -1,0 +1,150 @@
+# /config/packages/ev/ev_accounting_deye.yaml
+# The same accounting as ev_accounting.yaml, but by the INVERTER: the car power is the Deye load on phase L3
+# (only the charger is on it), not what the charger reports. Counts also while the charger is off the network.
+# A second, independent count, to compare the two: L3 reads ~3 % more (meter difference and cable loss).
+# Nothing else uses these sensors. No data from the Deye logger = 0 W for that time.
+# Card: ev-charger-card with "view: money" and "energy_prefix: ev_deye".
+
+template:
+  - sensor:
+      # Below 500 W it is not a charge: 6 A is ~1300 W, and L3 without the charger shows up to ~100 W.
+      - name: "EV Deye power"
+        unique_id: ev_deye_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set l3 = states('sensor.deye_inverter_load_l3_power') | float(0) %}
+          {{ l3 | round(0) if l3 > 500 else 0 }}
+
+      # By source, as in ev_accounting.yaml: grid import first, then home battery discharge, the rest is solar.
+      - name: "EV Deye grid power"
+        unique_id: ev_deye_grid_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set ev = states('sensor.ev_deye_power') | float(0) %}
+          {% if has_value('sensor.deye_inverter_grid_power') and has_value('sensor.deye_inverter_battery_power') %}
+            {% set grid_in = [states('sensor.deye_inverter_grid_power') | float(0), 0] | max %}
+            {{ [ev, grid_in] | min | round(0) }}
+          {% else %}
+            {{ ev | round(0) }}
+          {% endif %}
+
+      - name: "EV Deye battery power"
+        unique_id: ev_deye_battery_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% if has_value('sensor.deye_inverter_grid_power') and has_value('sensor.deye_inverter_battery_power') %}
+            {% set ev = states('sensor.ev_deye_power') | float(0) %}
+            {% set grid_in = [states('sensor.deye_inverter_grid_power') | float(0), 0] | max %}
+            {% set bat_out = [states('sensor.deye_inverter_battery_power') | float(0), 0] | max %}
+            {{ [[ev - grid_in, 0] | max, bat_out] | min | round(0) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "EV Deye solar power"
+        unique_id: ev_deye_solar_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% if has_value('sensor.deye_inverter_grid_power') and has_value('sensor.deye_inverter_battery_power') %}
+            {% set ev = states('sensor.ev_deye_power') | float(0) %}
+            {% set grid_in = [states('sensor.deye_inverter_grid_power') | float(0), 0] | max %}
+            {% set bat_out = [states('sensor.deye_inverter_battery_power') | float(0), 0] | max %}
+            {{ [ev - grid_in - bat_out, 0] | max | round(0) }}
+          {% else %}
+            0
+          {% endif %}
+
+      # Grid part split by tariff zone (night 23:00-07:00).
+      - name: "EV Deye grid night power"
+        unique_id: ev_deye_grid_night_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set night = now().hour >= 23 or now().hour < 7 %}
+          {{ states('sensor.ev_deye_grid_power') | float(0) if night else 0 }}
+
+      - name: "EV Deye grid day power"
+        unique_id: ev_deye_grid_day_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set night = now().hour >= 23 or now().hour < 7 %}
+          {{ 0 if night else states('sensor.ev_deye_grid_power') | float(0) }}
+
+      - name: "EV Deye grid cost rate"
+        unique_id: ev_deye_grid_cost_rate
+        unit_of_measurement: "UAH/h"
+        state_class: measurement
+        state: >
+          {{ (states('sensor.ev_deye_grid_power') | float(0) / 1000
+              * states('sensor.grid_electricity_price') | float(0)) | round(3) }}
+
+sensor:
+  - platform: integration
+    source: sensor.ev_deye_power
+    name: "EV Deye energy"
+    unique_id: ev_deye_energy
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 3
+    max_sub_interval: { minutes: 1 }
+
+  - platform: integration
+    source: sensor.ev_deye_solar_power
+    name: "EV Deye solar energy"
+    unique_id: ev_deye_solar_energy
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 3
+    max_sub_interval: { minutes: 1 }
+
+  - platform: integration
+    source: sensor.ev_deye_battery_power
+    name: "EV Deye battery energy"
+    unique_id: ev_deye_battery_energy
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 3
+    max_sub_interval: { minutes: 1 }
+
+  - platform: integration
+    source: sensor.ev_deye_grid_night_power
+    name: "EV Deye grid night energy"
+    unique_id: ev_deye_grid_night_energy
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 3
+    max_sub_interval: { minutes: 1 }
+
+  - platform: integration
+    source: sensor.ev_deye_grid_day_power
+    name: "EV Deye grid day energy"
+    unique_id: ev_deye_grid_day_energy
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 3
+    max_sub_interval: { minutes: 1 }
+
+  - platform: integration
+    source: sensor.ev_deye_grid_cost_rate
+    name: "EV Deye grid cost"
+    unique_id: ev_deye_grid_cost
+    unit_time: h
+    method: left
+    round: 2
+    max_sub_interval: { minutes: 1 }

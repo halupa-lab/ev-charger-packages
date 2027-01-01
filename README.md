@@ -11,6 +11,7 @@ The dashboard card lives in a separate repository: [ev-charger-card](https://git
 | File | What it does |
 |---|---|
 | `ev_accounting.yaml` | Car power by source, kWh counters, grid cost in UAH, daily and monthly meters |
+| `ev_accounting_deye.yaml` | The same count by the inverter (Deye load on phase L3) instead of by the charger, to compare the two; counts also while the charger is offline |
 | `ev_battery_hold.yaml` | "Hold home battery": raises Deye TOU program SOC while the car charges, restores it after |
 | `ev_night.yaml` | "Charge by the timer": sets the timer 23:00–07:00 in the charger and keeps the charger clock right; when charging starts, applies the current set on the card |
 | `ev_safety.yaml` | No grid → take the timer out and stop charging (retried, push when it fails); grid back → timer back; current ceiling 22 A |
